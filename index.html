@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  $1
+  <!-- PWA: 安裝到主畫面需要 manifest 與 service worker -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0f1226">
+  <!-- iOS PWA 提示 -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="問答攤位">
+  <style>
+    :root{ --bg:#0f1226;--panel:#171a36;--surf:#1f2246;--acc:#6ee7ff;--acc2:#ffd166;--ok:#7CFC9A;--bad:#ff6b6b;--muted:#aab1ff; }
+    html,body{height:100%;margin:0;background:var(--bg);color:#eef2ff;font-family:system-ui,-apple-system,Segoe UI,Roboto,"Noto Sans TC",Arial}
+    .wrap{max-width:1100px;margin:0 auto;padding:16px}
+    .card{background:linear-gradient(180deg,#1a1e3c,#12142d);border:1px solid #2b2f5f;box-shadow:0 10px 30px rgba(0,0,0,.35);border-radius:18px;padding:16px}
+    h1{margin:0 0 8px;font-size:22px;letter-spacing:.06em}
+    h2{margin:0 0 6px}
+    .muted{opacity:.9;color:#cfd3ff}
+    .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+    .btn{background:#262b5a;border:1px solid #3b4184;color:#eef2ff;padding:12px 16px;border-radius:14px;cursor:pointer;font-weight:700;font-size:18px}
+    .btn:active{transform:translateY(1px)}
+    .tag{background:#1a1e3c;border:1px solid #2b2f5f;padding:8px 10px;border-radius:10px}
+    .big{font-size:22px;padding:16px 20px;border-radius:16px}
+    .grid{display:grid;grid-template-columns:1fr;gap:12px}
+    @media(min-width:780px){.grid{grid-template-columns:1fr 1fr}}
+    .qbox{padding:16px;border-radius:14px;background:#15183a;border:1px solid #2b2f5f}
+    .ans{display:grid;grid-template-columns:1fr;gap:10px;margin-top:12px}
+    @media(min-width:700px){.ans{grid-template-columns:1fr 1fr}}
+    .choice{background:#232861;border:1px solid #3a4090;padding:14px;border-radius:12px;cursor:pointer;font-size:18px;text-align:left}
+    .choice.correct{background:rgba(124,252,154,.15);border-color:#43d17a}
+    .choice.wrong{background:rgba(255,107,107,.12);border-color:#ff6b6b}
+    .foot{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
+    .bar{height:10px;background:#2b2f5f;border-radius:8px;overflow:hidden}
+    .bar>div{height:10px;background:linear-gradient(90deg,#6ee7ff,#a1ffce);width:100%}
+    .hidden{display:none!important}
+    .center{display:flex;align-items:center;justify-content:center;text-align:center}
+    .bigNum{font-size:40px;font-weight:800}
+    .pill{padding:6px 10px;border-radius:12px;background:#1a1e3c;border:1px solid #2b2f5f}
+    .kbd{background:#242a59;border:1px solid #3d4480;border-bottom-width:2px;padding:0 8px;border-radius:6px;font-weight:800}
+    .tabs{display:flex;gap:8px;margin:8px 0}
+    .tab{padding:8px 12px;border-radius:10px;border:1px solid #3b4184;cursor:pointer;background:#1a1e3c}
+    .tab.active{background:#2a2f66}
+    textarea{width:100%;min-height:160px;color:#eef2ff;background:#0f1226;border:1px solid #2b2f5f;border-radius:12px;padding:10px}
+    pre{white-space:pre-wrap;max-height:220px;overflow:auto}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div id="screen-welcome" class="card">
+    <h1>離線問答攤位版（多題組）</h1>
+    <p class="muted">單一檔案、無網路可玩。支援 2 個題組切換。鍵盤 <span class="kbd">1‑4</span> 選答案、<span class="kbd">空白鍵</span> 下一題。</p>
+    <div class="grid">
+      <div class="qbox">
+        <div class="row">
+          <div class="tag">題組：
+            <select id="opt-bank" class="btn">
+              <option value="A" selected>題組 A</option>
+              <option value="B">題組 B</option>
+            </select>
+          </div>
+          <div class="tag">每題限時：<select id="opt-limit" class="btn"><option value="0">不限時</option><option value="10">10 秒</option><option value="15" selected>15 秒</option><option value="20">20 秒</option></select></div>
+          <div class="tag">題數：<select id="opt-count" class="btn"><option value="5">5</option><option value="10" selected>10</option><option value="15">15</option><option value="20">20</option><option value="999">全部</option></select></div>
+          <div class="tag">出題順序：<select id="opt-shuffle" class="btn"><option value="yes" selected>隨機</option><option value="no">照題庫順序</option></select></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button id="btn-start" class="btn big">▶ 開始作答</button>
+          <button id="btn-admin" class="btn">⚙ 管理（匯入兩個題組）</button>
+        </div>
+      </div>
+      <div class="qbox">
+        <b>如何放入你的兩個題組？</b>
+        <ol>
+          <li>將本檔存成 <b>quiz.html</b>，離線開啟。</li>
+          <li>按「⚙ 管理」，分別把題組 A / B 的 JSON 貼上並「載入」。</li>
+          <li>或直接改原始碼中 <code>bankA</code>、<code>bankB</code> 兩個變數。</li>
+        </ol>
+        <div class="pill">格式：四選一；可含圖片 <code>img</code>、解說 <code>ex</code>、分類 <code>cat</code>。</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="screen-quiz" class="card hidden">
+    <div class="row" style="justify-content:space-between">
+      <div class="pill">題組：<span id="bankName">A</span>｜第 <span id="idx">1</span>/<span id="total">10</span> 題</div>
+      <div class="row"><div class="pill">得分：<span id="score">0</span></div><div class="pill">正確：<span id="right">0</span></div><div class="pill">用時：<span id="timeTotal">0</span>s</div></div>
+    </div>
+    <div class="bar" style="margin:10px 0"><div id="timerBar"></div></div>
+    <div class="qbox" id="qArea">
+      <div id="qText" style="font-size:22px;font-weight:700;line-height:1.5"></div>
+      <img id="qImg" class="hidden" style="margin-top:8px;max-width:100%;border-radius:10px;border:1px solid #2b2f5f" alt="題目圖片"/>
+      <div class="ans" id="choices"></div>
+      <div id="explain" class="muted hidden" style="margin-top:8px"></div>
+      <div class="foot"><span id="cat" class="muted"></span><button id="btn-next" class="btn">下一題 <span class="kbd">Space</span></button></div>
+    </div>
+  </div>
+
+  <div id="screen-result" class="card hidden center" style="min-height:320px;flex-direction:column;gap:10px">
+    <div>🎉</div>
+    <div class="bigNum">你的分數：<span id="finalScore">0</span></div>
+    <div class="row"><div class="pill">正確 <span id="finalRight">0</span> 題</div><div class="pill">總用時 <span id="finalTime">0</span> 秒</div></div>
+    <div class="row">
+      <button id="btn-retry" class="btn big">再玩一次</button>
+      <button id="btn-home" class="btn">回到首頁</button>
+    </div>
+  </div>
+
+  <div id="screen-admin" class="card hidden">
+    <h2>管理：匯入/編輯題庫（兩個題組）</h2>
+    <p class="muted">貼上符合下列格式的 JSON。按各自的「載入」後立即生效（儲存在本機）。</p>
+    <div class="tabs">
+      <div class="tab active" data-tab="A">題組 A</div>
+      <div class="tab" data-tab="B">題組 B</div>
+    </div>
+    <div id="paneA">
+      <pre class="qbox" id="sampleA"></pre>
+      <textarea id="taA" class="qbox"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button id="btn-load-A" class="btn">載入題組 A</button>
+        <button id="btn-export-A" class="btn">匯出 A（下載）</button>
+        <button id="btn-clear-A" class="btn" style="border-color:#ff6b6b;color:#ffaaaa">清除本機 A</button>
+      </div>
+    </div>
+    <div id="paneB" class="hidden">
+      <pre class="qbox" id="sampleB"></pre>
+      <textarea id="taB" class="qbox"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button id="btn-load-B" class="btn">載入題組 B</button>
+        <button id="btn-export-B" class="btn">匯出 B（下載）</button>
+        <button id="btn-clear-B" class="btn" style="border-color:#ff6b6b;color:#ffaaaa">清除本機 B</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="btn-back" class="btn">返回</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/********************
+ * 使用方式（多題組）
+ * 1) 另存為 quiz.html 離線開啟
+ * 2) 管理頁分別貼上 A / B 題庫 JSON
+ * 3) 首頁可選題組作答
+ ********************/
+
+// 兩個題組預設範例
+let bankA = [
+  {
+    q: "香草植物大多有什麼特徵？",
+    a: ["葉子會發光", "有特殊香氣", "會移動", "沒有葉子"],
+    correct: 1,
+    ex: "香草植物的最大特徵就是葉子或莖中含有芳香的精油。",
+    cat: "香草植物的小祕密"
+  },
+  {
+    q: "下列哪一種植物不是香草植物？",
+    a: ["薄荷", "迷迭香", "向日葵", "羅勒"],
+    correct: 2,
+    ex: "向日葵屬於菊科植物，沒有明顯香氣，不屬香草類。",
+    cat: "香草植物的小祕密"
+  },
+  {
+    q: "我們聞到香草的香味，是因為植物裡有什麼？",
+    a: ["果汁", "精油", "水分", "土壤"],
+    correct: 1,
+    ex: "香草植物的香氣主要來自植物體內的揮發性精油。",
+    cat: "香草植物的小祕密"
+  },
+  {
+    q: "香草植物常被用在哪些地方？",
+    a: ["煮菜和泡茶", "畫畫和遊戲", "蓋房子", "做玩具"],
+    correct: 0,
+    ex: "香草常被用於烹飪、泡茶與芳香療法中。",
+    cat: "香草植物的小祕密"
+  },
+  {
+    q: "下列哪一項照顧香草植物的方法是正確的？",
+    a: ["放在太陽下曬一整天不澆水", "放在陰暗的角落不見光", "適量日照、定期澆水", "每天澆很多水"],
+    correct: 2,
+    ex: "香草植物需要陽光與適度水分，保持通風最健康。",
+    cat: "香草植物的小祕密"
+  }
+];
+let bankB = [
+  {
+    q: "薄荷常被用來做什麼？",
+    a: ["冰淇淋與牙膏", "橡皮擦與鉛筆", "玻璃與塑膠", "玩具與拼圖"],
+    correct: 0,
+    ex: "薄荷具有清涼香氣，常被用於食品與牙膏中。",
+    cat: "生活中的香草魔法"
+  },
+  {
+    q: "迷迭香的香氣可以幫助人什麼？",
+    a: ["睡得更好", "提神與集中注意力", "想哭", "打噴嚏"],
+    correct: 1,
+    ex: "迷迭香的香氣具有提神與提升專注力的效果。",
+    cat: "生活中的香草魔法"
+  },
+  {
+    q: "如果想觀察香草植物的葉子構造，最好的方法是？",
+    a: ["用放大鏡仔細觀察葉脈與形狀", "把葉子放進水裡一整天", "用腳踩一踩看會不會香", "把葉子丟掉"],
+    correct: 0,
+    ex: "用放大鏡觀察葉脈、形狀與表面毛茸是最好的學習方法。",
+    cat: "生活中的香草魔法"
+  },
+  {
+    q: "下列哪一項是利用香草植物的環保做法？",
+    a: ["用香草做天然清潔劑", "用塑膠瓶裝香草裝飾", "把香草丟在馬路上", "用香草當玩具丟來丟去"],
+    correct: 0,
+    ex: "許多香草可用來製作天然環保清潔劑或驅蟲包。",
+    cat: "生活中的香草魔法"
+  },
+  {
+    q: "哪一個 SDGs 永續發展目標與香草植物的栽種最有關係？",
+    a: ["消除飢餓（SDG 2）", "水下生命（SDG 14）", "氣候行動（SDG 13）", "陸域生態（SDG 15）"],
+    correct: 3,
+    ex: "栽種香草植物能保護土壤與生態環境，符合 SDG 15 陸域生態目標。",
+    cat: "生活中的香草魔法"
+  }
+];
+
+// 本機儲存 KEY
+const KEY_A = 'booth_quiz_bank_A_v1';
+const KEY_B = 'booth_quiz_bank_B_v1';
+
+// 嘗試讀取本機儲存
+try{ const sA = localStorage.getItem(KEY_A); if (sA) bankA = JSON.parse(sA); }catch(e){}
+try{ const sB = localStorage.getItem(KEY_B); if (sB) bankB = JSON.parse(sB); }catch(e){}
+
+// 遊戲參數
+const SCORE_CORRECT = 10;        // 答對加分
+const SCORE_TIME_BONUS = 0.8;    // 每剩 1 秒額外加分（若有限時）
+
+// 狀態
+let activeBank = 'A';
+let order = [];
+let idx = 0, right = 0, score = 0, totalTime = 0;
+let perLimit = 15, remaining = 0, timerId = 0, accepting = true, selectionLocked = false;
+
+// DOM 快取
+const $ = s=>document.querySelector(s); const $$=s=>Array.from(document.querySelectorAll(s));
+const scrWelcome = $('#screen-welcome'), scrQuiz = $('#screen-quiz'), scrResult = $('#screen-result'), scrAdmin = $('#screen-admin');
+const elIdx=$('#idx'), elTotal=$('#total'), elScore=$('#score'), elRight=$('#right'), elTimerBar=$('#timerBar');
+const elQ=$('#qText'), elImg=$('#qImg'), elChoices=$('#choices'), elExplain=$('#explain'), elCat=$('#cat'), elFinalScore=$('#finalScore'), elFinalRight=$('#finalRight'), elFinalTime=$('#finalTime');
+const elBankName=$('#bankName');
+
+// 首頁
+$('#btn-start').addEventListener('click', ()=>{
+  activeBank = $('#opt-bank').value; elBankName.textContent = activeBank;
+  const count = parseInt($('#opt-count').value,10);
+  perLimit = parseInt($('#opt-limit').value,10);
+  const shuffle = $('#opt-shuffle').value==='yes';
+  startGame(count, shuffle);
+});
+$('#btn-admin').addEventListener('click', ()=>showScreen(scrAdmin));
+$('#btn-home')?.addEventListener('click', ()=>showScreen(scrWelcome));
+$('#btn-retry')?.addEventListener('click', ()=>showScreen(scrWelcome));
+$('#btn-back')?.addEventListener('click', ()=>showScreen(scrWelcome));
+
+// 管理頁：tabs
+const tabs = $$('.tab');
+const paneA = $('#paneA'), paneB = $('#paneB');
+function setTab(which){
+  tabs.forEach(t=>t.classList.toggle('active', t.dataset.tab===which));
+  paneA.classList.toggle('hidden', which!=='A');
+  paneB.classList.toggle('hidden', which!=='B');
+}
+$('.tab[data-tab="A"]').addEventListener('click', ()=>setTab('A'));
+$('.tab[data-tab="B"]').addEventListener('click', ()=>setTab('B'));
+
+// 管理頁：樣本與目前題庫
+const sampleA = [
+  { q:"示例 A：太陽系最大的行星？", a:["地球","金星","木星","火星"], correct:2, ex:"木星最大。", cat:"自然" }
+];
+const sampleB = [
+  { q:"示例 B：下列何者是保護眼睛的好習慣？", a:["長時間盯著螢幕","光線不足閱讀","每 30 分鐘休息 10 分鐘","握筆距離紙張 1 公分"], correct:2, cat:"生活" }
+];
+$('#sampleA').textContent = JSON.stringify(sampleA, null, 2);
+$('#sampleB').textContent = JSON.stringify(sampleB, null, 2);
+$('#taA').value = JSON.stringify(bankA, null, 2);
+$('#taB').value = JSON.stringify(bankB, null, 2);
+
+function loadBank(which){
+  try{
+    const txt = which==='A'? $('#taA').value : $('#taB').value;
+    const arr = JSON.parse(txt);
+    if (!Array.isArray(arr) || !arr.length) throw new Error('需為題目陣列');
+    for (const it of arr){ if (!it||typeof it.q!=='string'||!Array.isArray(it.a)||it.a.length!==4||typeof it.correct!=="number") throw new Error('每題需含 q, a(4個), correct'); }
+    if (which==='A'){ bankA = arr; localStorage.setItem(KEY_A, JSON.stringify(bankA)); }
+    else { bankB = arr; localStorage.setItem(KEY_B, JSON.stringify(bankB)); }
+    alert('題組 '+which+' 已載入並儲存於本機！');
+  }catch(err){ alert('載入失敗：'+err.message); }
+}
+function exportBank(which){
+  const data = which==='A'? bankA : bankB;
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = '題組'+which+'-export.json'; a.click(); URL.revokeObjectURL(url);
+}
+function clearBank(which){ if (confirm('確定要清除本機題組 '+which+' ？')){ localStorage.removeItem(which==='A'?KEY_A:KEY_B); alert('已清除。重新整理將回到內建範例。'); } }
+
+$('#btn-load-A').addEventListener('click', ()=>loadBank('A'));
+$('#btn-export-A').addEventListener('click', ()=>exportBank('A'));
+$('#btn-clear-A').addEventListener('click', ()=>clearBank('A'));
+$('#btn-load-B').addEventListener('click', ()=>loadBank('B'));
+$('#btn-export-B').addEventListener('click', ()=>exportBank('B'));
+$('#btn-clear-B').addEventListener('click', ()=>clearBank('B'));
+
+// 遊戲流程
+function currentBank(){ return activeBank==='A' ? bankA : bankB; }
+
+function startGame(count, shuffle){
+  right=0; score=0; totalTime=0; idx=0; selectionLocked=false;
+  const q = currentBank();
+  order = q.map((_,i)=>i);
+  if (shuffle) shuffleInPlace(order);
+  if (count!==999) order = order.slice(0, Math.min(count, order.length));
+  elTotal.textContent = order.length; showScreen(scrQuiz); renderQuestion();
+}
+
+function renderQuestion(){
+  clearTimer(); accepting=true; selectionLocked=false; elExplain.classList.add('hidden');
+  const qArr = currentBank(); const qIdx = order[idx]; const it = qArr[qIdx];
+  elIdx.textContent = String(idx+1); elScore.textContent = String(score); elRight.textContent = String(right);
+  elQ.textContent = it.q;
+  if (it.img){ elImg.src = it.img; elImg.classList.remove('hidden'); } else { elImg.classList.add('hidden'); elImg.removeAttribute('src'); }
+  elCat.textContent = it.cat ? ('分類：'+it.cat) : '';
+  elChoices.innerHTML = '';
+  it.a.forEach((text,i)=>{ const b=document.createElement('button'); b.className='choice'; b.textContent=`${'ABCD'[i]}. ${text}`; b.addEventListener('click',()=>choose(i,it)); elChoices.appendChild(b); });
+  if (perLimit>0){ remaining = perLimit; tickBar(); timerId=setInterval(tickBar,1000);} else { elTimerBar.style.width='100%'; }
+  $('#btn-next').onclick = next;
+}
+
+function choose(i,it){
+  if(!accepting) return; accepting=false; selectionLocked=true; const btns=$$('.choice'); btns.forEach(b=>b.disabled=true);
+  const c=it.correct; if(i===c){ btns[i].classList.add('correct'); const bonus=perLimit>0?Math.floor(remaining*SCORE_TIME_BONUS):0; score+=SCORE_CORRECT+bonus; right+=1; beep('ok'); }
+  else { btns[i].classList.add('wrong'); btns[c].classList.add('correct'); beep('bad'); }
+  if(it.ex){ elExplain.textContent='解說：'+it.ex; elExplain.classList.remove('hidden'); }
+}
+
+function next(){
+  if(!selectionLocked && perLimit>0 && accepting){ accepting=false; beep('skip'); }
+  clearTimer(); if(idx+1>=order.length) return finish(); idx+=1; renderQuestion();
+}
+function finish(){ showScreen(scrResult); elFinalScore.textContent=String(score); elFinalRight.textContent=String(right); elFinalTime.textContent=String(totalTime); }
+
+function tickBar(){
+  if(perLimit<=0){ elTimerBar.style.width='100%'; return; }
+  remaining=Math.max(0,remaining-1); totalTime+=1; const pct=Math.max(0,Math.floor((remaining/perLimit)*100)); elTimerBar.style.width=pct+'%';
+  if(remaining<=0){ clearTimer(); accepting=false; beep('time'); const it=currentBank()[order[idx]]; const btns=$$('.choice'); btns.forEach(b=>b.disabled=true); btns[it.correct].classList.add('correct'); if(it.ex){ elExplain.textContent='解說：'+it.ex; elExplain.classList.remove('hidden'); } }
+}
+function clearTimer(){ if(timerId){ clearInterval(timerId); timerId=0; } }
+function showScreen(t){ [scrWelcome,scrQuiz,scrResult,scrAdmin].forEach(el=>el.classList.add('hidden')); t.classList.remove('hidden'); }
+function shuffleInPlace(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } }
+
+// 鍵盤：1-4作答、空白下一題
+window.addEventListener('keydown', (e)=>{ if(scrQuiz.classList.contains('hidden')) return; if(e.key>='1'&&e.key<='4'){ const i=parseInt(e.key,10)-1; const it=currentBank()[order[idx]]; choose(i,it);} if(e.key===' '){ e.preventDefault(); next(); } });
+
+// 簡易音效
+let audioCtx=null; function beep(type){ try{ audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)(); const o=audioCtx.createOscillator(); const g=audioCtx.createGain(); o.type='sine'; let f=600,d=0.12; if(type==='ok')f=880; else if(type==='bad')f=220; else if(type==='time'){f=320;d=0.18;} else if(type==='skip'){f=480;d=0.08;} o.frequency.value=f; g.gain.value=.2; o.connect(g); g.connect(audioCtx.destination); o.start(); setTimeout(()=>o.stop(), d*1000); }catch(e){} }
+// ==== PWA：註冊 Service Worker（讓網頁可安裝/離線快取） ====
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(console.error);
+  });
+}
+</script>
+
+<!--
+============================================
+=   PWA 需要的兩個檔案（請另存為同資料夾）  =
+=   1) manifest.webmanifest                 =
+=   2) sw.js                                =
+============================================
+# 將下列內容各自複製到相對應檔案：
+
+【manifest.webmanifest】
+{
+  "name": "離線問答攤位版",
+  "short_name": "問答攤位",
+  "start_url": "./quiz.html",
+  "display": "standalone",
+  "background_color": "#0f1226",
+  "theme_color": "#0f1226",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
+
+【sw.js】
+const CACHE_NAME = 'booth-quiz-v1';
+const ASSETS = [
+  './quiz.html',
+  './manifest.webmanifest',
+  './icon-192.png',
+  './icon-512.png'
+];
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)).then(()=>self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys().then(keys => Promise.all(keys.map(k => k !== CACHE_NAME && caches.delete(k))))
+      .then(()=>self.clients.claim())
+  );
+});
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  // 導航請求：離線時回到主頁
+  if (req.mode === 'navigate') {
+    e.respondWith(
+      fetch(req).catch(() => caches.match('./quiz.html'))
+    );
+    return;
+  }
+  // 其他資源：快取優先，背景更新
+  e.respondWith(
+    caches.match(req).then(cached => {
+      const fetchPromise = fetch(req).then(networkRes => {
+        caches.open(CACHE_NAME).then(cache => cache.put(req, networkRes.clone()));
+        return networkRes;
+      }).catch(()=>cached);
+      return cached || fetchPromise;
+    })
+  );
+});
+
+# 圖示檔（請自備 PNG 放同資料夾）：icon-192.png、icon-512.png
+# iOS：首次開啟時請開網路，點「分享 → 加到主畫面」，之後可離線。
+-->
+
+</body>
+</html>
